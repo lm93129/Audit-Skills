@@ -1,0 +1,2 @@
+# 统一以 LF 存储和检出，避免 Windows autocrlf 破坏 SKILL.md 模板构建与 LF 校验
+* text=auto eol=lf

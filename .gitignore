@@ -1,0 +1,6 @@
+build/
+node_modules/
+.eval-tmp-*/
+.neg-test-*/
+*.log
+Thumbs.db
