@@ -1,107 +1,327 @@
-# 通用审计与合规技能包（跨 Agent Skills）
+<div align="center">
 
-本目录改编自 [lm93129/claude-for-audit](https://github.com/lm93129/claude-for-audit)（Apache-2.0，见 `LICENSE`），已去除特定厂商插件机制与目录绑定，做成**任何具备文件读取能力的 AI Agent 都能直接使用**的通用技能包。
+# Audit Skills · 通用审计与合规技能包
 
-> **当前状态**：包含 **55 个生成后的自包含技能**与 6 套领域执业档案模板（另附 1 份共享机构/事务所档案模板）；尚未写入你的全局技能目录或 `~/.agents/audit-profile/`。本仓库已引入构建期模板源，公共规则在源文件统一维护、构建时展开进各 `SKILL.md`。
+面向任意 AI Agent 的跨平台审计、内控、合规与舞弊调查技能集合
 
-## 通用化与构建设计要点
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+![Skills](https://img.shields.io/badge/Skills-55-brightgreen)
+![Domains](https://img.shields.io/badge/Domains-6-orange)
+![Agent Agnostic](https://img.shields.io/badge/Runtime-Agent_Agnostic-lightgrey)
 
-1. **档案文件名统一为 `AGENTS.md`**：6 份领域档案模板使用跨 Agent 通用的 `AGENTS.md`，宿主可自动加载，技能也会显式直读。
-2. **不依赖自动发现，显式路径直读**：55 个 `SKILL.md` 内部都明确写出了档案读取路径（形如 `~/.agents/audit-profile/statutory-audit/AGENTS.md`）。即使 Agent 从不自动加载 `AGENTS.md`，只要按技能指令用读文件工具读取即可。
-3. **产物自包含 + 源文件单点维护**：每个 `skills/<名称>/` 仍只有一个 `SKILL.md`，单独复制到宿主技能目录即可离线执行；公共门禁、输出规则、冷启动公共段、customize 可调整项与写回流程、共享控制测试/整改状态/监控边界规则由 `tools/template-src/` 和 `profiles/` 在构建时展开生成。
-4. **平台中立的档案目录**：执业档案统一放在 `~/.agents/audit-profile/`，不绑定 `~/.claude` 或 `~/.dsh`，多个 Agent 可共享同一套配置。
-5. **连接器三态与机构兼容**：连接器状态统一为 `✓`（实测成功）/ `⚪`（已配置未实测或未获授权实测）/ `✗`（未配置、无权限或失败）；共享 `company-profile.md` 同时兼容会计师事务所和企业内部职能团队。
-6. **双层 Agent 入口文档**：根目录 `AGENTS.md` 写给任意 Agent（如何选技能、读档案、遵守门禁与边界）；`profiles/<领域>/AGENTS.md` 写给用户的领域执业档案。
+[快速开始](#快速开始) · [使用指南](#使用指南) · [技能目录](#技能目录) · [开发与维护](#开发与维护) · [免责声明](#免责声明)
 
-## 目录结构
+</div>
 
-```text
-audit-skills/
-├── AGENTS.md                   # 给任意 Agent 的总入口说明（进入本目录即可读取）
-├── README.md                   # 本说明（安装方法、构建规则 + 完整映射表）
-├── skills/                     # 55 个生成产物，一层结构：<技能名>/SKILL.md（自包含）
-├── profiles/                   # 空白执业档案模板；领域 AGENTS.md 同时是冷启动骨架的模板源
-│   ├── company-profile.md      #   共享机构/事务所档案模板
-│   └── <领域目录>/AGENTS.md    #   6 个领域的执业档案模板
-├── references/
-│   └── auditing-standards/china-gaas.md  # CSA 准则编号与技能对照索引
-├── tools/
-│   ├── build.mjs               # 构建期模板展开命令（支持 --check）
-│   ├── verify.mjs              # 全量一致性与回归校验（零外部依赖）
-│   ├── lib/template-engine.mjs # 模板定位、标记替换、骨架同步与构建比对引擎
-│   ├── template-src/           # 构建模板源（唯一维护入口）
-│   │   ├── domains.mjs         #   领域元数据、参数、示例与合并技能映射
-│   │   ├── snippets.mjs        #   门禁/冷启动公共段/customize 写回等动态渲染函数
-│   │   ├── snippets/           #   静态共享片段（output/、adjustables/、控制测试、整改状态、监控边界）
-│   │   └── skill-templates/    #   两个合并技能的整份正文模板
-│   └── convert.mjs             # 仅用于上游旧仓库初始迁移的历史脚本（不生成当前合并布局）
-└── LICENSE                     # Apache-2.0
-```
+本项目改编自 [lm93129/claude-for-audit](https://github.com/lm93129/claude-for-audit)（Apache-2.0），去除了对特定厂商插件机制与目录结构的绑定，将公共规则通过构建期模板展开为 **55 个自包含的 `SKILL.md`**。任何具备本地文件读取能力的 AI Agent（Claude Code、Codex、Cursor、DeepSeek Harness 等）均可使用。
 
-## 给其他 Agent 用的方式
+> [!NOTE]
+> 本仓库是技能源与安装源，**不会自动写入**你的全局技能目录或 `~/.agents/audit-profile/`。首次使用前，请先完成[安装](#快速开始)和对应领域的[执业档案初始化](#初始化执业档案)。
 
-### A. 支持 Skills 目录扫描的 Agent（如 Claude Code、DSH、Codex 等）
+## 目录
 
-DSH 同时支持项目级 `.agents/skills`、`.dsh/skills` 和用户级 `~/.agents/skills`、`~/.dsh/skills`（仅扫描一层 `<名称>/SKILL.md`）。推荐优先用通用的 `.agents` 目录，让多个工具指向同一份文件：
+- [特性](#特性)
+- [快速开始](#快速开始)
+  - [安装技能](#安装技能)
+  - [初始化执业档案](#初始化执业档案)
+- [使用指南](#使用指南)
+  - [调用技能](#调用技能)
+  - [局部调整参数](#局部调整参数)
+- [技能目录](#技能目录)
+  - [领域专属技能（14 个）](#领域专属技能14-个)
+  - [业务技能（34 个）](#业务技能34-个)
+  - [监控检查技能（7 个）](#监控检查技能7-个)
+- [迁移指南](#迁移指南)
+- [项目结构](#项目结构)
+- [开发与维护](#开发与维护)
+- [参考资料](#参考资料)
+- [免责声明](#免责声明)
+- [许可与致谢](#许可与致谢)
 
-- **跨工具项目级**：把 `skills/*` 复制到 `<工作区根目录>/.agents/skills/`
-- **跨工具用户级（所有项目可用）**：把 `skills/*` 复制到 `~/.agents/skills/`（Windows 即 `C:\Users\<你>\.agents\skills\`）
+## 特性
 
-在 PowerShell 中执行（示例：装到通用用户级目录）：
+- **跨 Agent 通用**：不依赖厂商插件机制；支持技能目录扫描的宿主可直接加载，不支持的宿主可通过显式读取 `AGENTS.md` 和 `SKILL.md` 使用。
+- **产物自包含**：每个 `skills/<技能名>/` 目录仅包含一个 `SKILL.md`，单独复制即可离线执行，运行时不依赖 `tools/` 或 `template-src/`。
+- **显式档案直读**：49 个非冷启动技能在正文中明确写出 Practice Profile 路径，不依赖宿主自动加载 `AGENTS.md`。
+- **平台中立配置**：领域档案统一使用 `AGENTS.md`，与共享机构档案共同存放在 `~/.agents/audit-profile/`，多个 Agent 可共享同一套配置。
+- **单点模板维护**：门禁、输出规则、冷启动流程、customize 写回流程与共享判定规则统一维护在 `tools/template-src/` 和 `profiles/`。
+- **机构类型兼容**：同时适配外部会计师事务所和企业内部内审、合规、IT 团队。
+- **连接器三态诚实标识**：`✓` 仅表示本次真实探测成功，`⚪` 表示已配置但未实测或未获授权实测，`✗` 表示未配置、无权限或实测失败。
+- **默认 Markdown 交付**：底稿与报告默认输出 `.md`；仅在宿主具备对应工具且用户需要时另存 `.xlsx` / `.docx`，缺少 Office 工具不中断。
+
+## 快速开始
+
+### 安装技能
+
+将本仓库克隆或下载到本地。所有安装方式都是把 `skills/` 下的**各个技能子目录**复制到宿主的技能扫描目录，保持 `<技能根目录>/<技能名>/SKILL.md` 的一层结构。
+
+#### 方式 A：复制到跨工具通用目录（推荐）
+
+DSH 等支持 `.agents/skills` 扫描的宿主，可共用同一份技能文件。Windows PowerShell 示例（在仓库根目录执行）：
 
 ```powershell
-$src = 'D:\Documents\deepseek-harness\default-workspace\audit-skills\skills'
+# 用户级：当前用户的所有项目可用
+$src = (Resolve-Path ".\skills").Path
 $dst = "$env:USERPROFILE\.agents\skills"
 New-Item -ItemType Directory -Force -Path $dst | Out-Null
 Copy-Item -Path "$src\*" -Destination $dst -Recurse -Force
 ```
 
-如果你只想在某一个工具里用，也可以拷到它自己的技能目录：
-- Claude Code：`~/.claude/skills/` 或项目内 `.claude/skills/`（档案路径仍统一读写 `~/.agents/audit-profile/`）。
-- DSH：`~/.dsh/skills/` 或项目内 `.dsh/skills/`（注意 DSH 的项目根目录是向上最近的 `.git` 所在目录，找不到才取当前工作目录）。
+如需仅对当前项目生效，将 `$dst` 改为 `<工作区根目录>\.agents\skills`（macOS / Linux 对应 `~/.agents/skills` 或 `<工作区>/.agents/skills`）。
 
-> **复制与重名说明**：安装时复制整个 `<技能名>/` 文件夹（当前每个文件夹只有一个自包含 `SKILL.md`）。同一目标目录下若已有同名技能，不同宿主按各自优先级处理，建议同一名字只保留一份，避免版本不一致。
+也可以只安装到特定宿主目录：
 
-### B. 不自动扫描 Skills 目录的 Agent / IDE 插件 / 自定义脚本
+| 宿主 | 用户级目录 | 项目级目录 | 备注 |
+|---|---|---|---|
+| 通用目录（推荐多工具共享） | `~/.agents/skills/` | `.agents/skills/` | DSH 等支持 `.agents` 扫描的宿主可用 |
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` | 执业档案仍统一读写 `~/.agents/audit-profile/` |
+| DeepSeek Harness (DSH) | `~/.dsh/skills/` | `.dsh/skills/` | DSH 项目根目录取向上最近的 `.git` 所在目录，找不到时取当前工作目录 |
 
-只要对方有读取本地文件的能力，任选一种方式接入：
-1. 把整个 `audit-skills` 文件夹放到工作区（或告诉它路径），让对方读取根目录的 `AGENTS.md`，按其中指引挑选并读取 `skills/<名称>/SKILL.md`。
-2. 在对方项目的系统指令 / Rules 文件里加一行：
+> [!TIP]
+> 安装时复制整个 `<技能名>/` 文件夹，而不是只复制散落的文件。若目标目录已有同名技能，建议只保留一份，避免不同来源的版本不一致。
+
+#### 方式 B：不自动扫描技能目录的 Agent / IDE 插件
+
+只要 Agent 能读取本地文件，无需复制技能即可使用：
+
+1. **通过仓库入口接入**：让 Agent 读取仓库根目录的 [`AGENTS.md`](AGENTS.md)，按其中规则挑选并读取 `skills/<技能名>/SKILL.md`。
+2. **写入宿主 Rules / 系统指令**：
+
    ```text
    涉及审计、内控、合规、ITGC、舞弊调查任务时，先阅读 <绝对路径>/audit-skills/AGENTS.md，并按其规则读取对应 skills/<名称>/SKILL.md 与 ~/.agents/audit-profile/ 下的执业档案。
    ```
-3. 单次使用时直接把某个 `SKILL.md` 文件全文贴给对方（或让它读取该文件）并按其执行（前提是档案已存在或先做冷启动采访）。
 
-## 执业档案（Practice Profile）初始化
+3. **单次临时使用**：直接让 Agent 读取某个 `SKILL.md` 全文并执行（需先完成该领域的冷启动采访，或确保档案已存在且有效）。
 
-所有领域共享 `~/.agents/audit-profile/company-profile.md`，各领域独立使用 `~/.agents/audit-profile/<领域目录>/AGENTS.md`。
+### 初始化执业档案
 
-**推荐初始化方法**：在已安装技能的环境中输入或说出对应冷启动技能，例如：
+除 6 个冷启动技能外，其余 49 个非冷启动技能都有前置门禁：**本领域档案不存在或仍包含 `[PLACEHOLDER` / `[事务所名称]` 占位标记时，会停止实质性工作并要求先完成冷启动采访。**
+
+所有正式执业档案保存在用户主目录下：
+
+```text
+~/.agents/audit-profile/
+├── company-profile.md                 # 共享机构 / 事务所档案
+├── statutory-audit/AGENTS.md          # 法定审计
+├── internal-audit/AGENTS.md           # 内部审计
+├── compliance-audit/AGENTS.md         # 合规审计
+├── it-audit/AGENTS.md                 # IT 审计
+├── forensic-audit/AGENTS.md           # 司法会计 / 舞弊审计
+└── audit-quality/AGENTS.md            # 审计质量监控
+```
+
+**推荐方式**：在支持斜杠命令的环境中运行对应冷启动技能，例如：
 
 ```text
 /statutory-cold-start-interview
 ```
 
-若环境不支持 `/` 命令，直接说：“请读取 `skills/statutory-cold-start-interview/SKILL.md` 并按它对我进行审计冷启动采访”。完成后会创建 `~/.agents/audit-profile/` 目录并写入正式档案。
+不支持 `/` 命令时，直接对 Agent 说：
 
-- **手工预填**：把 `profiles/` 里的 `company-profile.md` 和各子目录复制到 `~/.agents/audit-profile/` 下，填好必填占位项。
-- **`[事务所名称]` 保留占位标记说明**：它是全部非冷启动门禁沿用的字面检索标记之一（另一个是 `[PLACEHOLDER`）。外部会计师事务所填事务所全称；企业内部内审/合规/IT 团队填**所属公司全称**并替换一级标题。企业内部团队对执业资质、CPA 人数等事务所专属字段填 `不适用` 或 `0` 即可，正式档案中不得残留 `[事务所名称]` 或 `[PLACEHOLDER`。
-- **仅补共享档案**：若本领域 `AGENTS.md` 已完整但 `company-profile.md` 被误删或仍有 `[事务所名称]` 占位，直接运行对应冷启动（**不加 `--redo`**），Step 0 会走“仅补全共享档案”分支，确认公司全称后只补写共享档案，不重问领域方法论。
-- **连接器状态**：`✓` 仅用于本次真实探测成功的接口；已配置但未实测/未授权实测标 `⚪`；未配置、无权限或实测失败标 `✗`，同时写清手工导出/上传的回退方式。
-- **默认输出格式**：所有技能默认输出 Markdown（.md）底稿/报告并遵循档案中的输出目录与命名规则；仅在宿主具备电子表格/Word 生成工具且用户需要时才另存 `.xlsx` / `.docx`，缺少 Office 工具不中断。
+```text
+请读取 skills/statutory-cold-start-interview/SKILL.md 并按它对我进行审计冷启动采访
+```
 
-## 模板构建与维护规则（重要）
+冷启动会创建目录、写入本领域 `AGENTS.md`、同步创建或补全 `company-profile.md`，并自检确保无占位标记残留。常用参数：
 
-### 命令
+- `--redo`：重新执行完整冷启动采访。
+- `--check-integrations`：仅检查连接器状态并退出。
+- `--side <行业>`：仅 `statutory-cold-start-interview` 支持，用于指定被审计单位行业。
 
-```powershell
+其他注意事项：
+
+- **手工预填**：可将 [`profiles/`](profiles) 下的 `company-profile.md` 与领域子目录复制到 `~/.agents/audit-profile/` 后填写。仓库里的 `profiles/` 只是空白模板，**不代表已生效配置**。
+- **`[事务所名称]` 标记**：这是历史沿用的门禁占位检索标记之一。外部事务所填写事务所全称；企业内部团队填写**所属公司全称**并替换一级标题，事务所执业资质、注册会计师人数等专属字段填 `不适用` 或 `0`，不得虚构资质，也不得保留占位标记。
+- **仅补共享档案**：若领域档案已完整，但 `company-profile.md` 缺失或含占位标记，直接运行对应冷启动（**不加 `--redo`**），Step 0 会走“仅补全共享档案”分支，不重问领域方法论。
+- **连接器状态**：未经当前环境真实调用或探测成功的接口，不得标为 `✓`；不可用时按档案中的手工导出、Excel/CSV/PDF 上传等回退方式处理。
+
+## 使用指南
+
+### 调用技能
+
+- **支持斜杠命令的宿主**：直接输入 `/<技能名>`，按技能顶部 `argument-hint` 附加参数，例如 `/materiality [上传试算表]`。
+- **支持自然语言的宿主**：直接描述任务（如“帮我做一遍银行函证跟踪”或“检查这批权限清单”），由 Agent 按 `description` 匹配技能。
+- **不支持斜杠命令的宿主**：明确要求 Agent 读取 `skills/<技能名>/SKILL.md` 全文并执行。
+- **准则引用**：涉及中国注册会计师审计准则（CSA）编号时，可参考 [`references/auditing-standards/china-gaas.md`](references/auditing-standards/china-gaas.md)；引用具体条文前仍应以官方现行文本为准。
+
+### 局部调整参数
+
+只想修改风险偏好、报告风格、重要性参数等个别配置时，无需重跑完整冷启动：使用对应领域的 `*-customize` 技能（见下表），它会展示当前值、询问新值、说明影响、取得确认后最小范围写回、重读核对并展示前后对比。
+
+## 技能目录
+
+共 **55 个技能**：14 个带领域前缀的专属技能（6 冷启动 + 6 参数微调 + 2 报告起草）+ 34 个无前缀业务技能 + 7 个监控检查技能。
+
+### 领域专属技能（14 个）
+
+| 领域 | 执业档案目录 | 冷启动采访 | 参数微调 | 报告起草 |
+|---|---|---|---|---|
+| 法定审计 | `statutory-audit` | [`statutory-cold-start-interview`](skills/statutory-cold-start-interview/SKILL.md) | [`statutory-customize`](skills/statutory-customize/SKILL.md) | [`statutory-report-drafting`](skills/statutory-report-drafting/SKILL.md)（CSA 1501~1504） |
+| 内部审计 | `internal-audit` | [`internal-cold-start-interview`](skills/internal-cold-start-interview/SKILL.md) | [`internal-customize`](skills/internal-customize/SKILL.md) | [`internal-report-drafting`](skills/internal-report-drafting/SKILL.md)（支持 `--executive` / `--detailed`） |
+| 合规审计 | `compliance-audit` | [`compliance-cold-start-interview`](skills/compliance-cold-start-interview/SKILL.md) | [`compliance-customize`](skills/compliance-customize/SKILL.md) | — |
+| IT 审计 | `it-audit` | [`it-cold-start-interview`](skills/it-cold-start-interview/SKILL.md) | [`it-customize`](skills/it-customize/SKILL.md) | — |
+| 司法会计 / 舞弊审计 | `forensic-audit` | [`forensic-cold-start-interview`](skills/forensic-cold-start-interview/SKILL.md) | [`forensic-customize`](skills/forensic-customize/SKILL.md) | — |
+| 审计质量监控 | `audit-quality`（前缀为 `quality-`） | [`quality-cold-start-interview`](skills/quality-cold-start-interview/SKILL.md) | [`quality-customize`](skills/quality-customize/SKILL.md) | — |
+
+<details>
+<summary>查看与原上游仓库技能位置的对照表</summary>
+
+| 原仓库位置 | 现技能名 |
+|---|---|
+| `statutory-audit:cold-start-interview` | `statutory-cold-start-interview` |
+| `statutory-audit:customize` | `statutory-customize` |
+| `statutory-audit:report-drafting` | `statutory-report-drafting` |
+| `internal-audit:cold-start-interview` | `internal-cold-start-interview` |
+| `internal-audit:customize` | `internal-customize` |
+| `internal-audit:report-drafting` | `internal-report-drafting` |
+| `compliance-audit:cold-start-interview` | `compliance-cold-start-interview` |
+| `compliance-audit:customize` | `compliance-customize` |
+| `it-audit:cold-start-interview` | `it-cold-start-interview` |
+| `it-audit:customize` | `it-customize` |
+| `forensic-audit:cold-start-interview` | `forensic-cold-start-interview` |
+| `forensic-audit:customize` | `forensic-customize` |
+| `audit-quality:cold-start-interview` | `quality-cold-start-interview` |
+| `audit-quality:customize` | `quality-customize` |
+
+</details>
+
+### 业务技能（34 个）
+
+以下业务技能不带领域前缀，跨领域同名冲突已通过合并与参数模式避免。
+
+#### 法定审计（10 个）
+
+| 技能 | 用途 | 常用参数 / 输入 |
+|---|---|---|
+| [`analytical-review`](skills/analytical-review/SKILL.md) | 财务报表整体合理性分析性复核 | `--planning` / `--substantive` / `--final` |
+| [`confirmations`](skills/confirmations/SKILL.md) | 银行与往来款函证、差异跟踪及替代程序（CSA 1312） | 往来款明细、函证科目 |
+| [`ic-review`](skills/ic-review/SKILL.md) | 内部控制了解与控制测试（CSA 1231） | 业务流程描述、内控文档或流程图 |
+| [`journal-entry-testing`](skills/journal-entry-testing/SKILL.md) | 异常日记账分录识别与舞弊风险测试（CSA 1141） | 序时账或科目明细账 |
+| [`materiality`](skills/materiality/SKILL.md) | 计划重要性、实际执行重要性与明显微小错报阈值 | 企业基本情况或试算表 |
+| [`review-notes`](skills/review-notes/SKILL.md) | 三级复核意见创建、跟踪与记录 | 待复核底稿/问题、复核层级 |
+| [`risk-assessment`](skills/risk-assessment/SKILL.md) | 了解被审计单位环境并评估重大错报风险（CSA 1211） | 行业与基本情况、工商或财务数据 |
+| [`sampling`](skills/sampling/SKILL.md) | 统计或非统计审计抽样设计（CSA 1314） | 测试目标、总体范围或待测数据 |
+| [`substantive-testing`](skills/substantive-testing/SKILL.md) | 各财务报表项目实质性细节测试 | `--revenue` / `--ar` / `--inventory` 等科目参数、`--all`、`--expanded` |
+| [`wp-generator`](skills/wp-generator/SKILL.md) | 按事务所规则汇总生成审计工作底稿（CSA 1131） | 底稿类型与各程序输出文件 |
+
+#### 内部审计（5 个）
+
+| 技能 | 用途 | 常用参数 / 输入 |
+|---|---|---|
+| [`audit-program`](skills/audit-program/SKILL.md) | 制定内审目标、范围、预算、资源与程序方案 | 被审计对象、上期结果与本期重点 |
+| [`data-analytics`](skills/data-analytics/SKILL.md) | ERP/OA/业务数据分析与异常模式识别 | `--continuous`（持续监控）、`--refresh` |
+| [`finding-drafting`](skills/finding-drafting/SKILL.md) | 按条件/标准/原因/影响/建议五要素起草审计发现 | 缺陷或异常描述 |
+| [`process-risk-control`](skills/process-risk-control/SKILL.md) | 流程梳理、风险控制矩阵（RCM）与控制测试 | `--mapping` / `--rcm` / `--all` |
+| [`remediation-tracking`](skills/remediation-tracking/SKILL.md) | 整改台账、进度跟踪、效果验证与状态报告 | `--report` / `--register`、整改项描述 |
+
+#### 合规审计（5 个）
+
+| 技能 | 用途 | 常用参数 / 输入 |
+|---|---|---|
+| [`anti-corruption`](skills/anti-corruption/SKILL.md) | 反商业贿赂：礼品招待、第三方尽调、招投标、返利与费用审批 | 台账文件或业务场景描述 |
+| [`pip-compliance`](skills/pip-compliance/SKILL.md) | 个人信息保护合规（个保法、数安法、网安法） | 处理场景、隐私政策、流程文档或数据清单 |
+| [`regulatory-checker`](skills/regulatory-checker/SKILL.md) | 法规检索、适用性分析与义务矩阵 | 业务场景/产品描述或制度文件 |
+| [`sox-like`](skills/sox-like/SKILL.md) | 财务报告内控（ICFR）与 SOX-like 缺陷分类评价 | 内控制度、流程图、控制矩阵 |
+| [`tax-compliance`](skills/tax-compliance/SKILL.md) | 税务登记、发票、申报、税会差异与优惠适用检查 | 总账、纳税申报表、发票台账等 |
+
+#### IT 审计（4 个）
+
+| 技能 | 用途 | 常用参数 / 输入 |
+|---|---|---|
+| [`application-control`](skills/application-control/SKILL.md) | 输入、处理、输出、接口与主数据等应用控制审计 | 应用名称、关键业务流程或控制矩阵 |
+| [`caatt`](skills/caatt/SKILL.md) | 计算机辅助审计技术：脚本、SQL、日志与批量规则扫描 | 数据源、分析目标或日志/权限/交易数据 |
+| [`data-migration-audit`](skills/data-migration-audit/SKILL.md) | 迁移准备、映射、ETL、对账、重跑与切换后检查 | 迁移项目、源/目标系统、对象与切换时间 |
+| [`it-environment-review`](skills/it-environment-review/SKILL.md) | ITGC 五域与网络安全、等保 2.0 差距评价 | `--itgc` / `--cyber` / `--all` |
+
+#### 司法会计 / 舞弊审计（5 个）
+
+| 技能 | 用途 | 常用参数 / 输入 |
+|---|---|---|
+| [`benford-analysis`](skills/benford-analysis/SKILL.md) | 本福特定律首位/前两位数字分布检验 | 大样本 CSV / Excel 数值数据 |
+| [`data-forensics`](skills/data-forensics/SKILL.md) | 日志、数据库、备份与邮件归档的电子数据取证分析 | 数据来源类型与调查范围 |
+| [`red-flags`](skills/red-flags/SKILL.md) | 基于舞弊三角模型的红旗信号识别与风险初筛 | 财务报表、交易数据或背景信息 |
+| [`transaction-analysis`](skills/transaction-analysis/SKILL.md) | 时间、金额、对手方、科目与循环路径异常交易分析 | 序时账、银行流水、往来明细 |
+| [`whistleblower-triage`](skills/whistleblower-triage/SKILL.md) | 举报线索可信度、紧急性评估与 GREEN/YELLOW/RED 分级 | 举报内容或线索文件 |
+
+#### 审计质量监控（5 个）
+
+| 技能 | 用途 | 常用参数 / 输入 |
+|---|---|---|
+| [`documentation-qc`](skills/documentation-qc/SKILL.md) | 底稿完整性、勾稽一致性、签字与证据追溯检查 | 底稿索引、底稿文件夹或检查范围 |
+| [`engagement-review`](skills/engagement-review/SKILL.md) | 审计策略、重大判断、错报与审计意见项目质量复核 | 底稿索引、重大判断备忘录、报告草稿 |
+| [`ethics-screener`](skills/ethics-screener/SKILL.md) | 诚信、客观、胜任能力、保密等职业道德风险筛查 | 团队、项目或事件背景 |
+| [`independence-check`](skills/independence-check/SKILL.md) | 财务利益、关联关系、受禁服务与轮换独立性检查 | 项目、客户、团队成员与非鉴证服务信息 |
+| [`peer-review`](skills/peer-review/SKILL.md) | 同业互查 / 所内交叉检查与质量体系有效性评价 | 抽查项目范围或年度批次 |
+
+### 监控检查技能（7 个）
+
+监控技能**默认由用户手动触发**。如需周期自动执行，由用户自行配置宿主定时任务或系统调度器；建议频率仅供参考。
+
+| 技能 | 来源领域 | 主要检查内容 | 建议频率 |
+|---|---|---|---|
+| [`deadline-watcher`](skills/deadline-watcher/SKILL.md) | 法定审计 | 现场工作、底稿归档、报告签发等截止日 | 每周一 |
+| [`continuous-monitor`](skills/continuous-monitor/SKILL.md) | 内部审计 | 按连续监控规则检查关键流程异常（需先用 `data-analytics --continuous` 配置规则） | 每周一（高风险期可每日） |
+| [`finding-follow-up`](skills/finding-follow-up/SKILL.md) | 内部审计 | 整改台账逾期情况与进度提醒 | 每月 1 日（逾期时每周加查） |
+| [`policy-monitor`](skills/policy-monitor/SKILL.md) | 合规审计 | 合规制度过期、整改逾期与监管变化信号 | 每月 1 日 |
+| [`control-monitor`](skills/control-monitor/SKILL.md) | IT 审计 | 高权限账号、紧急变更、备份失败与安全告警 | 每周一 |
+| [`case-watch`](skills/case-watch/SKILL.md) | 司法会计 / 舞弊审计 | 未关闭案件、逾期线索、证据保全与待升级事项 | 每周一 |
+| [`quality-watch`](skills/quality-watch/SKILL.md) | 审计质量监控 | 独立性确认缺失、归档逾期、复核未完成与高风险项目 | 每月 1 日 |
+
+## 迁移指南
+
+以下 4 组旧技能已两两合并，**旧目录不再存在**。外部定时任务、脚本、Agent Rules 或提示词若仍引用旧名称，请改为新技能名加对应参数：
+
+| 旧技能目录 / 旧调用 | 新技能与推荐调用 | 模式说明 |
+|---|---|---|
+| `process-mapping`（`/process-mapping`） | `process-risk-control --mapping` | 只做流程步骤、控制节点与风险初评 |
+| `risk-control-matrix`（`/risk-control-matrix`） | `process-risk-control --rcm` | 基于已有流程资料直接构建 RCM 与控制测试 |
+| `gc-attestation`（`/gc-attestation`） | `it-environment-review --itgc` | IT 一般控制 5 域检查 |
+| `cybersecurity-review`（`/cybersecurity-review`） | `it-environment-review --cyber` | 网络安全 8 域与等保 2.0 差距检查 |
+
+`process-risk-control` 与 `it-environment-review` 也支持 `--all`；不指定参数时由模型按用户意图路由，意图不清时展示菜单确认。详见各自 `SKILL.md` 顶部的 `argument-hint`。
+
+## 项目结构
+
+```text
+audit-skills/
+├── AGENTS.md                       # 给任意 Agent 的总入口说明（选技能、读档案、门禁与边界）
+├── README.md                       # 项目说明、安装使用、技能目录与维护指南
+├── LICENSE                         # Apache-2.0 许可证
+├── skills/                         # 55 个生成产物：<技能名>/SKILL.md（自包含）
+├── profiles/                       # 空白执业档案模板；领域 AGENTS.md 同时是冷启动骨架模板源
+│   ├── company-profile.md          #   共享机构/事务所档案模板
+│   └── <领域目录>/AGENTS.md        #   6 个领域的执业档案模板
+├── references/
+│   └── auditing-standards/
+│       └── china-gaas.md           # CSA 准则编号、现行名称与技能对照索引
+└── tools/
+    ├── build.mjs                   # 构建期模板展开命令（支持 --check）
+    ├── verify.mjs                  # 全量一致性与回归校验（零外部依赖）
+    ├── convert.mjs                 # 仅用于上游旧仓库初始迁移的历史脚本
+    ├── lib/
+    │   └── template-engine.mjs     # 模板定位、标记替换、骨架同步与构建比对引擎
+    └── template-src/               # 构建模板源（公共内容唯一维护入口）
+        ├── domains.mjs             #   领域元数据、参数、示例与合并技能映射
+        ├── snippets.mjs            #   门禁/冷启动公共段/customize 写回等动态渲染函数
+        ├── snippets/               #   静态共享片段（output/、adjustables/、控制测试等）
+        └── skill-templates/        #   两个合并技能的整份正文模板
+```
+
+## 开发与维护
+
+> [!IMPORTANT]
+> `skills/*/SKILL.md` 内 `<!-- @gen:<id> -->` 到 `<!-- /@gen:<id> -->` 之间的内容，以及两个合并技能的整份文件，均由模板源生成。请勿直接手改生成片段；修改源文件后执行构建与校验。
+
+构建与校验脚本基于 Node.js ES Modules，**零外部 npm 依赖**。在仓库根目录执行：
+
+```bash
 # 1. 修改模板源或 profiles/ 后，重新生成受影响的 skills/*/SKILL.md
 node tools/build.mjs
 
 # 2. 仅检查生成产物是否与模板源一致，不写文件（不一致时退出码为 1）
 node tools/build.mjs --check
 
-# 3. 全量一致性 + 构建同步 + 冲突回归检查
+# 3. 全量一致性 + 构建同步 + 规则冲突回归检查（支持 --root <仓库根目录>）
 node tools/verify.mjs
 ```
 
@@ -109,96 +329,64 @@ node tools/verify.mjs
 
 | 要修改的内容 | 唯一维护源（改这里） | 生成后不要直接手改的位置 |
 |---|---|---|
-| 领域标签/前缀、冷启动参数与下一步建议、customize 领域示例、两个新技能的重点读取项 | `tools/template-src/domains.mjs` | 对应的 `@gen` 块 |
-| 业务/监控门禁、customize 门禁、冷启动 Step 0 / Part 0 / 提问节奏 / 2.2 / 2.3 / Step 3、customize 写回流程 | `tools/template-src/snippets.mjs` | `SKILL.md` 内对应 `@gen` 标记块 |
-| 各领域输出目录与命名规则 | `tools/template-src/snippets/output/<领域>.md` | 各非冷启动业务技能的 `output` 标记块 |
+| 领域标签/前缀、冷启动参数与下一步建议、customize 领域示例、合并技能重点读取项 | `tools/template-src/domains.mjs` | 对应 `@gen` 块 |
+| 业务/监控/customize 门禁、冷启动公共步骤、customize 写回流程 | `tools/template-src/snippets.mjs` | `SKILL.md` 内对应 `@gen` 标记块 |
+| 各领域输出目录与命名规则 | `tools/template-src/snippets/output/<领域>.md` | 非冷启动业务技能的 `output` 标记块 |
 | 各领域 customize「可调整项」清单 | `tools/template-src/snippets/adjustables/<领域>.md` | 6 个 customize 的 `customize-items` 标记块 |
-| 控制测试样本量与偏差判定 | `tools/template-src/snippets/control-test-decision.md` | `ic-review` 和 `process-risk-control` 中的 `control-test-decision` 块 |
-| 整改状态与关闭口径 | `tools/template-src/snippets/remediation-status.md` | `remediation-tracking` 与 `finding-follow-up` 中的 `remediation-status` 块 |
-| 7 个监控技能的执行边界 | `tools/template-src/snippets/monitor-boundary.md` | 7 个监控技能中的 `monitor-boundary` 块 |
-| 领域空白档案结构与连接器图例 | `profiles/<领域>/AGENTS.md` | 冷启动 `2.1` 的 ` ```markdown ` 内嵌代码块（构建时自动同步） |
+| 控制测试样本量与偏差判定 | `tools/template-src/snippets/control-test-decision.md` | `ic-review`、`process-risk-control` 的 `control-test-decision` 块 |
+| 整改状态与关闭口径 | `tools/template-src/snippets/remediation-status.md` | `remediation-tracking`、`finding-follow-up` 的 `remediation-status` 块 |
+| 7 个监控技能的执行边界 | `tools/template-src/snippets/monitor-boundary.md` | 7 个监控技能的 `monitor-boundary` 块 |
+| 领域空白档案结构与连接器图例 | `profiles/<领域>/AGENTS.md` | 冷启动 `2.1` 内嵌 `markdown` 骨架代码块（构建时自动同步） |
 | `process-risk-control` 正文 | `tools/template-src/skill-templates/process-risk-control.md` | 该技能整份 `SKILL.md` |
 | `it-environment-review` 正文 | `tools/template-src/skill-templates/it-environment-review.md` | 该技能整份 `SKILL.md` |
 
-- **未列入上表的普通业务段落**：仍直接写在对应 `skills/<名称>/SKILL.md` 的标记块之外，构建脚本会原样保留；不要把 `@gen` 标记删坏。
-- **两个合并技能采用整模板生成**：它们由 `skill-templates/` 下的完整模板替换 `{{GATE_BLOCK}}` / `{{CONTROL_TEST_BLOCK}}` / `{{OUTPUT_BLOCK}}` 后生成，整份 `SKILL.md` 都视为产物。
-- **构建脚本不自动删除目录**：技能目录的新增、合并或移除由维护者显式执行；若目录数不等于 55，构建和校验都会报错，防止误删。
-- **`profiles/` 与 `skills/` 的关系**：用户真正生效的配置在 `~/.agents/audit-profile/`；仓库 `profiles/` 只是空白模板及冷启动骨架的模板源，冷启动落盘时仍须替换全部必填占位值。
+维护约定：
 
-## 完整技能映射表（55 个）
+- **普通业务段落**：未列入上表的段落直接写在 `skills/<名称>/SKILL.md` 标记块之外，构建脚本会原样保留；请勿删改 `@gen` 边界标记。
+- **合并技能整模板生成**：两个合并技能由 `skill-templates/` 完整模板替换 `{{GATE_BLOCK}}` / `{{CONTROL_TEST_BLOCK}}` / `{{OUTPUT_BLOCK}}` 后生成，整份 `SKILL.md` 均视为产物。
+- **目录数量保护**：构建脚本不会自动删除技能目录。技能目录的新增、合并或移除须由维护者显式执行；当前目录数不等于 55 时，构建和校验都会报错，以防误删。
+- **模板与用户配置区分**：`profiles/` 只是空白骨架及模板源；用户真正生效的配置位于 `~/.agents/audit-profile/`。
 
-### 1. 带领域前缀的 14 个技能
+<details>
+<summary><code>tools/verify.mjs</code> 检查项明细</summary>
 
-| 原仓库位置 | 现技能名（支持斜杠的环境可用 `/技能名`） | 领域 |
-|---|---|---|
-| `statutory-audit:cold-start-interview` | `statutory-cold-start-interview` | 法定审计 (statutory-audit) |
-| `statutory-audit:customize` | `statutory-customize` | 法定审计 (statutory-audit) |
-| `statutory-audit:report-drafting` | `statutory-report-drafting` | 法定审计 (statutory-audit) |
-| `internal-audit:cold-start-interview` | `internal-cold-start-interview` | 内部审计 (internal-audit) |
-| `internal-audit:customize` | `internal-customize` | 内部审计 (internal-audit) |
-| `internal-audit:report-drafting` | `internal-report-drafting` | 内部审计 (internal-audit) |
-| `compliance-audit:cold-start-interview` | `compliance-cold-start-interview` | 合规审计 (compliance-audit) |
-| `compliance-audit:customize` | `compliance-customize` | 合规审计 (compliance-audit) |
-| `it-audit:cold-start-interview` | `it-cold-start-interview` | IT 审计 (it-audit) |
-| `it-audit:customize` | `it-customize` | IT 审计 (it-audit) |
-| `forensic-audit:cold-start-interview` | `forensic-cold-start-interview` | 司法会计/舞弊审计 (forensic-audit) |
-| `forensic-audit:customize` | `forensic-customize` | 司法会计/舞弊审计 (forensic-audit) |
-| `audit-quality:cold-start-interview` | `quality-cold-start-interview` | 审计质量监控 (audit-quality) |
-| `audit-quality:customize` | `quality-customize` | 审计质量监控 (audit-quality) |
-
-### 2. 不带领域前缀的 34 个业务技能（按领域分组）
-
-- **法定审计 (statutory-audit，10 个)**：`analytical-review`、`confirmations`、`ic-review`、`journal-entry-testing`、`materiality`、`review-notes`、`risk-assessment`、`sampling`、`substantive-testing`、`wp-generator`
-- **内部审计 (internal-audit，5 个)**：`audit-program`、`data-analytics`、`finding-drafting`、`process-risk-control`（合并原流程梳理与 RCM）、`remediation-tracking`
-- **合规审计 (compliance-audit，5 个)**：`anti-corruption`、`pip-compliance`、`regulatory-checker`、`sox-like`、`tax-compliance`
-- **IT 审计 (it-audit，4 个)**：`application-control`、`caatt`、`data-migration-audit`、`it-environment-review`（合并原 ITGC 与网络安全评价）
-- **司法会计/舞弊审计 (forensic-audit，5 个)**：`benford-analysis`、`data-forensics`、`red-flags`、`transaction-analysis`、`whistleblower-triage`
-- **审计质量监控 (audit-quality，5 个)**：`documentation-qc`、`engagement-review`、`ethics-screener`、`independence-check`、`peer-review`
-
-合计核对：14（领域前缀）+ 34（无前缀业务）+ 7（下方监控）= **55 个**。
-
-### 3. 7 个监控检查技能（默认手动触发）
-
-| 技能名 | 来源领域 | 建议执行频率 |
-|---|---|---|
-| `deadline-watcher` | 法定审计 (statutory-audit) | 每周一 |
-| `continuous-monitor` | 内部审计 (internal-audit) | 每周一（高风险期可每日） |
-| `finding-follow-up` | 内部审计 (internal-audit) | 每月 1 日（有逾期时每周加查） |
-| `policy-monitor` | 合规审计 (compliance-audit) | 每月 1 日 |
-| `control-monitor` | IT 审计 (it-audit) | 每周一 |
-| `case-watch` | 司法会计/舞弊审计 (forensic-audit) | 每周一 |
-| `quality-watch` | 审计质量监控 (audit-quality) | 每月 1 日 |
-
-### 4. 本次合并与调用迁移对照
-
-以下 4 个旧技能目录已删除，外部定时任务、脚本、Agent Rules 或提示词若引用旧命令，请改为新名称加对应模式参数：
-
-| 旧技能目录 / 旧调用 | 新技能与推荐参数 | 模式说明 |
-|---|---|---|
-| `process-mapping`（原 `/process-mapping`） | `process-risk-control --mapping`（或 `/process-risk-control --mapping`） | 只做流程步骤、控制节点与风险初评 |
-| `risk-control-matrix`（原 `/risk-control-matrix`） | `process-risk-control --rcm`（或 `/process-risk-control --rcm`） | 基于已有流程资料直接做 RCM 与控制测试 |
-| `gc-attestation`（原 `/gc-attestation`） | `it-environment-review --itgc`（或 `/it-environment-review --itgc`） | IT 一般控制 5 域检查 |
-| `cybersecurity-review`（原 `/cybersecurity-review`） | `it-environment-review --cyber`（或 `/it-environment-review --cyber`） | 网络安全 8 域与等保 2.0 差距检查 |
-
-两个新技能也支持 `--all`（不指定时由模型按用户意图路由，意图不清会展示菜单确认），详见各自 `SKILL.md` 顶部 `argument-hint`。
-
-## 校验与一致性维护
-
-`node tools/verify.mjs`（支持 `--root <仓库根目录>`）当前会检查：
 - **数量与命名**：55 个一层技能目录（6 冷启动 + 49 非冷启动），`name` 与目录名一致、kebab-case、frontmatter 字段白名单与 LF 换行。
-- **平台与引用卫生**：无旧 `CLAUDE.md` / `~/.claude` / `插件` 表述残留；所有正文 `/技能名` 引用指向现存技能；`argument-hint` 中声明的 `--flag` 均在正文出现。
+- **平台与引用卫生**：无旧 `CLAUDE.md` / `~/.claude` / `插件` 表述残留；正文 `/技能名` 引用均指向现存技能；`argument-hint` 声明的 `--flag` 均在正文出现。
 - **门禁与档案路径**：49 个非冷启动技能恰好含 1 个门禁块，写对本领域档案、`company-profile.md` 路径及对应冷启动命令；6 个冷启动含 `--redo` / `--check-integrations` 参数处理。
-- **模板源同步**：通过共享模板引擎检查所有 `SKILL.md` 与 `tools/template-src/`、`profiles/` 是否同步（等同于在内存中预演一次构建并与磁盘比对）。
-- **骨架逐字一致与连接器三态**：冷启动 `2.1` 内嵌 `markdown` 骨架与 `profiles/<领域>/AGENTS.md` 去注释正文逐字相等；6 套模板的「可用连接器」表使用 `[✓/⚪/✗]` 与统一图例；注释无字面占位冲突、无写死历史日期。
-- **规则冲突回归**：6 个 customize 均具备完整确认/最小写回/重读/对比流程和独立可调整项清单；属性抽样示例符合二项分布风险约束且保留旧错误反例警示；`ic-review` 与 `process-risk-control` 内联同一控制测试判定片段；`remediation-tracking` 与 `finding-follow-up` 共享四类主状态与四项关闭条件；7 个监控共享含连续规则状态回写豁免的执行边界；4 个被合并旧技能名不再出现在任何 `SKILL.md` 中。
+- **模板源同步**：通过共享模板引擎在内存中预演构建并与磁盘比对，检查所有 `SKILL.md` 是否与模板源同步。
+- **骨架一致与连接器三态**：冷启动 `2.1` 内嵌骨架与 `profiles/<领域>/AGENTS.md` 去注释正文逐字相等；6 套模板使用 `[✓/⚪/✗]` 与统一图例；注释无字面占位冲突、无写死历史日期。
+- **规则冲突回归**：customize 确认/最小写回/重读/对比流程完整；抽样示例符合二项分布风险约束；控制测试判定、整改状态/关闭条件与监控边界跨技能一致；4 个旧技能名不再出现在任何 `SKILL.md` 中。
 - **准则索引完整性**：`china-gaas.md` 引用的技能名均真实存在，且不含已修正的错误准则编号映射。
 
-### 关于 `tools/convert.mjs`（仅用于从上游原仓库首次迁移）
+</details>
 
-- 该脚本对应上游原仓库的初始转换骨架，**不生成当前 55 技能的两组同域合并布局，也不会运行 `tools/build.mjs`**；本仓库后续手工修复和构建源也不由它复现。
-- 脚本已做防误删保护：必须显式传 `--src`，默认输出到独立的 `build/audit-skills/` 目录，不执行 `rmSync` 清空目录，也不会直接覆盖当前带门禁的已修复目录。
-- 若需同步上游新版本：先输出到临时目录（如 `node tools/convert.mjs --src <上游目录> --out ./build/sync-test`），再人工比对把有价值的上游领域规则改动合并进 `tools/template-src/`、`profiles/` 或标记块外的业务正文，执行 `node tools/build.mjs` 与 `node tools/verify.mjs`。**切勿用它直接覆盖 `skills/`。**
+<details>
+<summary>关于 <code>tools/convert.mjs</code>（仅用于从上游首次迁移）</summary>
+
+- 该脚本对应上游原仓库的初始转换骨架，**不生成当前 55 技能的两组同域合并布局，也不会运行 `tools/build.mjs`**，不能复现后续手工修复与构建源。
+- 脚本带有防误删保护：必须显式传 `--src`，默认输出到独立的 `build/audit-skills/` 目录，不清空目录，也不直接覆盖当前带门禁的已修复目录。
+- **同步上游新版本的安全流程**：先输出到临时目录，例如：
+
+  ```bash
+  node tools/convert.mjs --src <上游目录> --out ./build/sync-test
+  ```
+
+  然后人工比对，将有价值的上游领域规则改动合并进 `tools/template-src/`、`profiles/` 或标记块外的业务正文，最后执行 `node tools/build.mjs` 与 `node tools/verify.mjs`。**切勿用 `convert.mjs` 直接覆盖 `skills/`。**
+
+</details>
 
 ## 参考资料
 
-- `references/auditing-standards/china-gaas.md`：CSA 审计准则与职业道德守则常用编号、现行名称及对应技能索引。已核对修正抽样（CSA 1314）、函证（CSA 1312）、分析程序（CSA 1313）、关联方（CSA 1323）、期后事项（CSA 1332）、集团审计（CSA 1401）等易混编号；引用具体条文前请以官方现行文本为准。
+- [`references/auditing-standards/china-gaas.md`](references/auditing-standards/china-gaas.md)：CSA 审计准则与职业道德守则常用编号、现行名称及对应技能索引。已核对修正抽样（CSA 1314）、函证（CSA 1312）、分析程序（CSA 1313）、关联方（CSA 1323）、期后事项（CSA 1332）、集团审计（CSA 1401）等易混编号；引用具体条文前请以官方现行文本为准。
+- [`AGENTS.md`](AGENTS.md)：面向 Agent 的技能选择、档案读取、前置门禁与行为边界说明。
+
+## 免责声明
+
+- **草稿而非结论**：所有产出均为工作底稿草稿或初步发现，不构成审计结论、鉴证意见或监管结论，最终判断须由具备授权的专业人员作出。
+- **不虚构连接与动作**：MCP、ERP、企查查、企业 IM 等接口以当前环境实际可调用的工具为准；未连接时按技能与档案中的回退方式让用户上传 Excel/CSV/PDF 或手工整理，绝不编造接口数据或声称已发送外部消息。
+- **保密与权限**：司法会计与质控资料敏感，使用时须严格遵循执业档案中的角色权限、独立性检查和保密要求。
+
+## 许可与致谢
+
+- 本项目基于 [Apache License 2.0](LICENSE) 开源。
+- 原始技能体系改编自 [lm93129/claude-for-audit](https://github.com/lm93129/claude-for-audit)（Apache-2.0）；本仓库在其基础上进行了跨 Agent 通用化、技能合并、门禁统一、Practice Profile 路径中立化与模板化构建改造。
